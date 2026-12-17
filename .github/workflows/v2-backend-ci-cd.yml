@@ -1,0 +1,114 @@
+name: FreshMart V2 Backend CI/CD & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v2.*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+  packages: write
+  security-events: write
+
+env:
+  V2_BACKEND_IMAGE: v2-freshmart-backend
+
+jobs:
+  v2-backend-test:
+    name: Backend-V2 Unit, Integration & DB Tests
+    runs-on: ubuntu-latest
+
+    services:
+      v2-postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: FreshMart-V2
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: v2_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout FreshmartBackend-V2
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run ESLint Security Lint
+        run: npm run lint
+
+      - name: Initialize Schema & Seed Data
+        env:
+          DATABASE_URL: postgresql://postgres:v2_ci_password@localhost:5432/FreshMart-V2?connect_timeout=10
+          JWT_SECRET: v2-ci-test-secret
+        run: npm run db:init
+
+      - name: Run Jest Unit & Integration Tests
+        env:
+          DATABASE_URL: postgresql://postgres:v2_ci_password@localhost:5432/FreshMart-V2?connect_timeout=10
+          JWT_SECRET: v2-ci-test-secret
+        run: npm test
+
+  v2-backend-sast:
+    name: Backend-V2 SAST & Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout FreshmartBackend-V2
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            .semgrep.yml
+            p/javascript
+            p/nodejs
+
+      - name: Run npm audit
+        run: npm audit --audit-level=high || true
+
+  v2-backend-release:
+    name: Backend-V2 Docker Build & GitHub Release
+    needs: [v2-backend-test, v2-backend-sast]
+    if: startsWith(github.ref, 'refs/tags/v2.') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout FreshmartBackend-V2
+        uses: actions/checkout@v4
+
+      - name: Resolve V2 Tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v2.* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          else
+            echo "tag=v2.0.${{ github.run_number }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend-V2 Docker Image
+        run: docker build -t ${{ env.V2_BACKEND_IMAGE }}:${{ steps.meta.outputs.tag }} .
+
+      - name: Create Automated GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v2.')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "FreshMart Backend V2 ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true

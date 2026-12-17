@@ -1,0 +1,21 @@
+rules:
+  - id: v2-no-eval
+    patterns:
+      - pattern: eval(...)
+    message: "V2 SAST: Avoid eval() in FreshMart Backend V2."
+    languages: [javascript]
+    severity: ERROR
+
+  - id: v2-no-hardcoded-jwt-secret
+    patterns:
+      - pattern: jwt.sign($PAYLOAD, "...", ...)
+    message: "V2 SAST: Do not hardcode JWT secrets directly in jwt.sign()."
+    languages: [javascript]
+    severity: ERROR
+
+  - id: v2-no-sql-concat
+    patterns:
+      - pattern: db.query("..." + $VAR)
+    message: "V2 SAST: Use parameterized SQL queries ($1, $2) instead of string concatenation."
+    languages: [javascript]
+    severity: ERROR
