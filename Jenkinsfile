@@ -19,6 +19,10 @@ pipeline {
     timestamps()
   }
 
+  triggers {
+    githubPush()
+  }
+
   environment {
     V2_BACKEND_IMAGE = 'v2-freshmart-backend'
     V2_IMAGE_TAG     = "v2.0.${env.BUILD_NUMBER}"
