@@ -15,6 +15,6 @@ ENV PORT=5002
 EXPOSE 5002
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget -qO- http://localhost:5002/health || exit 1
+  CMD wget -qO- http://127.0.0.1:5002/health || exit 1
 
 CMD ["node", "src/server.js"]
